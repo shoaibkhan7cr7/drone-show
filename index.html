@@ -557,7 +557,7 @@ const PHASES = [
   { name: "hold",     start: 9.2,  end: 17.2 },
   { name: "dissolve", start: 17.2, end: 19.4 }
 ];
-let t0 = -1, yawBase = 0, yawAtMorph = 0, curPhaseName = "", particleCyclesCompleted = 0;
+let t0 = -1, yawBase = 0, yawAtMorph = 0, curPhaseName = "", particleCyclesCompleted = 0, showFrozen = false;
 let nextFw = 3.4, fw = [];
 
 function phaseAt(t) {
@@ -570,6 +570,7 @@ function restart() {
   yawBase = 0;
   curPhaseName = "";
   particleCyclesCompleted = 0;
+  showFrozen = false;
   scatterParticles();
   fw = [];
   nextFw = 3.4;
@@ -996,9 +997,7 @@ function renderIdleBackdrop() {
 }
 
 function frame(now) {
-  if (!celebrationStarted) return;
-  requestAnimationFrame(frame);
-  if (document.hidden) { lastNow = now; return; }
+  if (!celebrationStarted || showFrozen) return;
   if (t0 < 0) t0 = now;
   let dt = lastNow < 0 ? 1 / 60 : (now - lastNow) / 1000;
   lastNow = now;
@@ -1017,14 +1016,24 @@ function frame(now) {
     }
   }
 
-  // swap and show 2 times only: after the 1st dissolve, run 1 more cycle and hold on the portrait
+  // play the drone show exactly 2 times:
+  // cycle 1 runs through dissolve, cycle 2 stops at the end of hold and freezes permanently
   const total = PHASES[PHASES.length - 1].end;
   if (particleCyclesCompleted < 1 && t >= total) {
     particleCyclesCompleted++;
     scatterParticles(); t0 = now; yawBase = 0; curPhaseName = ""; fw = []; nextFw = 3.4; t = 0;
+  } else if (particleCyclesCompleted >= 1 && t >= PHASES[3].end) {
+    showFrozen = true;
+    fw = []; rockets = []; sparks = []; smoke = []; confetti = []; rocketQueue = [];
+    if (celebrationBeatTimer) { clearInterval(celebrationBeatTimer); celebrationBeatTimer = 0; }
+    renderStatic();
+    return;
   }
 
-  const ph = (particleCyclesCompleted >= 1 && t >= PHASES[3].start) ? PHASES[3] : phaseAt(t);
+  requestAnimationFrame(frame);
+  if (document.hidden) { lastNow = now; return; }
+
+  const ph = phaseAt(t);
   const localT = t - ph.start;
   if (ph.name !== curPhaseName) {
     if (ph.name === "morph") yawAtMorph = yawBase;
@@ -1183,10 +1192,22 @@ function frame(now) {
 }
 
 function renderStatic() {
-  // reduced motion: draw the final portrait once
+  // static final portrait: stars, skyline, warm halo, and crisp steady dots
   ctx.clearRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "source-over";
+  for (const s of stars) {
+    ctx.globalAlpha = s.a * 0.7;
+    ctx.fillStyle = "#efe2c8";
+    ctx.fillRect(s.x, s.y, s.r, s.r);
+  }
+  ctx.globalAlpha = 1;
   if (sky) ctx.drawImage(sky, 0, 0, W, H);
   ctx.globalCompositeOperation = "lighter";
+  if (haloCv) {
+    const haloX = layout.pX + layout.pW / 2, haloY = layout.pY + layout.pH * .45;
+    const haloR = layout.pW * .95;
+    ctx.drawImage(haloCv, haloX - haloR, haloY - haloR, haloR * 2, haloR * 2);
+  }
   for (let i = 0; i < N; i++) {
     const p = P[i], tg = T[Math.min(i, T.length - 1)];
     const pos = targetPos(tg);
@@ -1382,7 +1403,7 @@ async function start() {
 
   if (CONFIG.CLICK_BURSTS) {
     canvas.addEventListener("pointerdown", ev => {
-      if (!celebrationStarted || reduced) return;
+      if (!celebrationStarted || showFrozen || reduced) return;
       const x = ev.clientX, y = ev.clientY;
       const hitName = x > layout.nX && x < layout.nX + layout.nW && y > layout.nY && y < layout.nY + layout.nH;
       const hitPhoto = x > layout.pX && x < layout.pX + layout.pW && y > layout.pY && y < layout.pY + layout.pH;
@@ -1394,7 +1415,7 @@ async function start() {
     buildAllTargets(PHOTO_IMG);
     rebuildAfterResize();
     if (!celebrationStarted) renderIdleBackdrop();
-    else if (reduced) renderStatic();
+    else if (showFrozen || reduced) renderStatic();
   });
   renderIdleBackdrop();
 }
