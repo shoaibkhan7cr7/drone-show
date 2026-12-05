@@ -557,7 +557,7 @@ const PHASES = [
   { name: "hold",     start: 9.2,  end: 17.2 },
   { name: "dissolve", start: 17.2, end: 19.4 }
 ];
-let t0 = -1, yawBase = 0, yawAtMorph = 0, curPhaseName = "";
+let t0 = -1, yawBase = 0, yawAtMorph = 0, curPhaseName = "", particleCyclesCompleted = 0;
 let nextFw = 3.4, fw = [];
 
 function phaseAt(t) {
@@ -569,6 +569,7 @@ function restart() {
   t0 = performance.now();
   yawBase = 0;
   curPhaseName = "";
+  particleCyclesCompleted = 0;
   scatterParticles();
   fw = [];
   nextFw = 3.4;
@@ -1016,11 +1017,14 @@ function frame(now) {
     }
   }
 
-  // loop
+  // swap and show 2 times only: after the 1st dissolve, run 1 more cycle and hold on the portrait
   const total = PHASES[PHASES.length - 1].end;
-  if (t >= total) { scatterParticles(); t0 = now; yawBase = 0; curPhaseName = ""; fw = []; nextFw = 3.4; t = 0; }
+  if (particleCyclesCompleted < 1 && t >= total) {
+    particleCyclesCompleted++;
+    scatterParticles(); t0 = now; yawBase = 0; curPhaseName = ""; fw = []; nextFw = 3.4; t = 0;
+  }
 
-  const ph = phaseAt(t);
+  const ph = (particleCyclesCompleted >= 1 && t >= PHASES[3].start) ? PHASES[3] : phaseAt(t);
   const localT = t - ph.start;
   if (ph.name !== curPhaseName) {
     if (ph.name === "morph") yawAtMorph = yawBase;
@@ -1041,8 +1045,9 @@ function frame(now) {
     yaw = yawAtMorph * (1 - easeInOut(clamp(localT / 1.4, 0, 1)));
   }
 
-  // fireworks scheduling (sphere + hold phases)
-  if (!reduced && (ph.name === "hold" || ph.name === "sphere") && t >= nextFw) {
+  // fireworks scheduling (sphere + hold phases, stops auto-spawning once 2nd show settles)
+  const showSettled = particleCyclesCompleted >= 1 && t >= PHASES[3].end;
+  if (!reduced && !showSettled && (ph.name === "hold" || ph.name === "sphere") && t >= nextFw) {
     burst(W * (.08 + rng() * .84), H * (.1 + rng() * .32), 1);
     nextFw = t + 2.0 + rng() * 1.8;
   }
