@@ -557,7 +557,7 @@ const PHASES = [
   { name: "hold",     start: 9.2,  end: 17.2 },
   { name: "dissolve", start: 17.2, end: 19.4 }
 ];
-let t0 = -1, yawBase = 0, yawAtMorph = 0, curPhaseName = "", particleCyclesCompleted = 0, showFrozen = false;
+let t0 = -1, yawBase = 0, yawAtMorph = 0, curPhaseName = "", particleCyclesCompleted = 0, portraitLocked = false;
 let nextFw = 3.4, fw = [];
 
 function phaseAt(t) {
@@ -570,7 +570,7 @@ function restart() {
   yawBase = 0;
   curPhaseName = "";
   particleCyclesCompleted = 0;
-  showFrozen = false;
+  portraitLocked = false;
   scatterParticles();
   fw = [];
   nextFw = 3.4;
@@ -997,7 +997,9 @@ function renderIdleBackdrop() {
 }
 
 function frame(now) {
-  if (!celebrationStarted || showFrozen) return;
+  if (!celebrationStarted) return;
+  requestAnimationFrame(frame);
+  if (document.hidden) { lastNow = now; return; }
   if (t0 < 0) t0 = now;
   let dt = lastNow < 0 ? 1 / 60 : (now - lastNow) / 1000;
   lastNow = now;
@@ -1017,23 +1019,17 @@ function frame(now) {
   }
 
   // play the drone show exactly 2 times:
-  // cycle 1 runs through dissolve, cycle 2 stops at the end of hold and freezes permanently
+  // cycle 1 runs through dissolve, cycle 2 holds permanently on the final portrait
+  // while keeping rockets, fireworks, confetti, and Celebrate active
   const total = PHASES[PHASES.length - 1].end;
   if (particleCyclesCompleted < 1 && t >= total) {
     particleCyclesCompleted++;
     scatterParticles(); t0 = now; yawBase = 0; curPhaseName = ""; fw = []; nextFw = 3.4; t = 0;
   } else if (particleCyclesCompleted >= 1 && t >= PHASES[3].end) {
-    showFrozen = true;
-    fw = []; rockets = []; sparks = []; smoke = []; confetti = []; rocketQueue = [];
-    if (celebrationBeatTimer) { clearInterval(celebrationBeatTimer); celebrationBeatTimer = 0; }
-    renderStatic();
-    return;
+    portraitLocked = true;
   }
 
-  requestAnimationFrame(frame);
-  if (document.hidden) { lastNow = now; return; }
-
-  const ph = phaseAt(t);
+  const ph = (portraitLocked || (particleCyclesCompleted >= 1 && t >= PHASES[3].start)) ? PHASES[3] : phaseAt(t);
   const localT = t - ph.start;
   if (ph.name !== curPhaseName) {
     if (ph.name === "morph") yawAtMorph = yawBase;
@@ -1403,7 +1399,7 @@ async function start() {
 
   if (CONFIG.CLICK_BURSTS) {
     canvas.addEventListener("pointerdown", ev => {
-      if (!celebrationStarted || showFrozen || reduced) return;
+      if (!celebrationStarted || reduced) return;
       const x = ev.clientX, y = ev.clientY;
       const hitName = x > layout.nX && x < layout.nX + layout.nW && y > layout.nY && y < layout.nY + layout.nH;
       const hitPhoto = x > layout.pX && x < layout.pX + layout.pW && y > layout.pY && y < layout.pY + layout.pH;
@@ -1415,7 +1411,7 @@ async function start() {
     buildAllTargets(PHOTO_IMG);
     rebuildAfterResize();
     if (!celebrationStarted) renderIdleBackdrop();
-    else if (showFrozen || reduced) renderStatic();
+    else if (reduced) renderStatic();
   });
   renderIdleBackdrop();
 }
